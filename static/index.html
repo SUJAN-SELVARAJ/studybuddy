@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyBuddy — Hybrid Search &amp; Ranked RAG</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div>
+        <h1>StudyBuddy</h1>
+        <div class="subtitle">Multi-Question RAG &bull; BM25 + Vector Hybrid Search (RRF) &bull; 2nd-Stage Reranking</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="provider-pill" class="pill accent">Provider: ...</span>
+      <span id="ollama-pill" class="pill">Ollama: checking...</span>
+      <span id="ce-pill" class="pill">Reranker: ...</span>
+      <button id="open-settings" class="secondary">Settings</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="card">
+        <h2>Upload Study Notes</h2>
+        <div class="muted small">Supports PDF, TXT, Markdown (.md), and DOCX. Upload multiple files at once.</div>
+        <div style="margin-top:10px">
+          <input id="subject" type="text" placeholder="Subject (e.g. Data Structures)">
+          <div id="subject-chips" class="chips"></div>
+        </div>
+        <div id="dropzone" class="dropzone">
+          <div class="small"><strong>Click to choose files</strong> or drag &amp; drop here</div>
+          <div id="selected-files" class="muted small" style="margin-top:4px">No files selected</div>
+          <input id="file-input" type="file" multiple accept=".pdf,.txt,.md,.markdown,.docx" hidden>
+        </div>
+        <button id="upload-btn" style="width:100%">Upload &amp; Index (Dense + BM25)</button>
+        <div id="upload-status" class="muted small" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <h2 style="margin:0">Indexed Documents</h2>
+          <span id="doc-count" class="pill">0</span>
+        </div>
+        <div id="docs-list" class="muted small">No documents uploaded yet.</div>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <div class="tabs-bar">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="chat">Ask Notes (Multi-Q)</button>
+          <button class="tab-btn" data-tab="search">Hybrid Search Lab</button>
+          <button class="tab-btn" data-tab="quiz">Quiz &amp; Flashcards</button>
+          <button class="tab-btn" data-tab="summary">Topic Summary</button>
+        </div>
+        <div style="min-width:210px">
+          <select id="subject-filter">
+            <option value="">All subjects</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- TAB 1: MULTI-QUESTION CHAT -->
+      <section id="tab-chat" class="tab-pane active card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h2 style="margin:0">Ask One or Multiple Questions</h2>
+          <button id="clear-chat" class="secondary">Clear Chat</button>
+        </div>
+
+        <div id="chat-box" class="chat-box">
+          <div class="msg">
+            <div class="msg-header"><strong>StudyBuddy</strong><span>Ready</span></div>
+            <div class="answer-text">Upload your study notes on the left, then ask a single question or paste multiple questions at once (numbered, bulleted, or separated by question marks). Each question runs its own Hybrid Search + Reranking pass and shows how sources were ranked!</div>
+          </div>
+        </div>
+
+        <div class="composer-tools">
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+              <input id="builder-toggle" type="checkbox"> Use separate question boxes
+            </label>
+            <label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer">
+              <input id="smart-split" type="checkbox"> LLM smart-split for compound text
+            </label>
+          </div>
+          <span id="detected-count" class="pill accent">0 questions detected</span>
+        </div>
+
+        <div id="single-composer" class="row">
+          <textarea id="question-input" rows="3" placeholder="Ask 1 or multiple questions...&#10;Example:&#10;1. What is a B-Tree?&#10;2. How does it differ from an AVL tree?"></textarea>
+          <button id="send-btn" style="height:44px">Ask Notes</button>
+        </div>
+
+        <div id="builder-composer" style="display:none">
+          <div id="multi-q-list" class="multi-q-list"></div>
+          <div style="display:flex;justify-content:space-between;gap:8px">
+            <button id="add-q-row" class="secondary">+ Add Another Question</button>
+            <button id="send-builder-btn">Answer All Questions</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: HYBRID SEARCH & RANKING LAB -->
+      <section id="tab-search" class="tab-pane card">
+        <h2>Hybrid Search &amp; Ranking Lab (No LLM Needed)</h2>
+        <p class="muted">Inspect Stage 1 (Dense Vector + BM25 Keyword), Stage 2 (Reciprocal Rank Fusion), and Stage 3 (Reranker) scores directly on your notes.</p>
+        <div class="row" style="margin-bottom:12px">
+          <input id="lab-query" type="text" placeholder="Enter keywords or a question to test retrieval &amp; ranking...">
+          <button id="lab-search-btn">Run Hybrid Search</button>
+        </div>
+        <div id="lab-stats" class="chips" style="margin-bottom:10px"></div>
+        <div id="lab-results" class="rank-list muted">Run a query to inspect chunk rankings.</div>
+      </section>
+
+      <!-- TAB 3: QUIZ & FLASHCARDS -->
+      <section id="tab-quiz" class="tab-pane card">
+        <h2>Study Buddy: Quiz &amp; Flashcards</h2>
+        <div class="row" style="margin-bottom:12px;flex-wrap:wrap">
+          <input id="study-topic" type="text" placeholder="Optional topic focus (leave blank for full subject notes)">
+          <select id="study-count" style="width:120px">
+            <option value="3">3 items</option>
+            <option value="5" selected>5 items</option>
+            <option value="8">8 items</option>
+          </select>
+          <button id="gen-quiz-btn">Generate Quiz</button>
+          <button id="gen-cards-btn" class="secondary">Generate Flashcards</button>
+        </div>
+        <div id="study-status" class="muted small" style="margin-bottom:10px"></div>
+        <div id="study-output"></div>
+      </section>
+
+      <!-- TAB 4: SUMMARY -->
+      <section id="tab-summary" class="tab-pane card">
+        <h2>Topic Summary &amp; Key Concepts</h2>
+        <div class="row" style="margin-bottom:12px">
+          <input id="summary-topic" type="text" placeholder="Optional topic focus (e.g. Normalization, Deadlocks)">
+          <button id="gen-summary-btn">Generate Summary</button>
+        </div>
+        <div id="summary-output" class="answer-text muted">Click Generate Summary to build a grounded study sheet from your notes.</div>
+      </section>
+    </main>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settings-modal" class="modal-backdrop">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2 style="margin:0">Pipeline &amp; AI Settings</h2>
+        <button id="close-settings" class="secondary">Close</button>
+      </div>
+      <div class="form-grid">
+        <label class="field">AI Provider
+          <select id="set-provider">
+            <option value="ollama">Ollama (Local / Offline)</option>
+            <option value="gemini">Google Gemini API</option>
+          </select>
+        </label>
+        <label class="field">Reranker Engine
+          <select id="set-reranker">
+            <option value="auto">Auto (Cross-Encoder if installed, else Feature)</option>
+            <option value="feature">Multi-Signal Cross Scorer (Fast Offline)</option>
+            <option value="llm">LLM-as-Reranker (Uses active AI model)</option>
+            <option value="cross-encoder">Neural Cross-Encoder (sentence-transformers)</option>
+          </select>
+        </label>
+
+        <label class="field">Ollama Base URL
+          <input id="set-ollama-url" type="text">
+        </label>
+        <label class="field">Ollama Chat Model
+          <input id="set-ollama-model" type="text" placeholder="e.g. llama3.2">
+        </label>
+        <label class="field">Ollama Embedding Model
+          <input id="set-ollama-embed" type="text" placeholder="e.g. nomic-embed-text">
+        </label>
+        <label class="field">Detected Ollama Models
+          <select id="set-ollama-detected"><option value="">-- pick detected model --</option></select>
+        </label>
+
+        <label class="field">Gemini API Key <span id="key-status" class="small"></span>
+          <input id="set-gemini-key" type="password" placeholder="Leave blank to keep existing key">
+        </label>
+        <label class="field">Gemini Chat Model
+          <input id="set-gemini-model" type="text">
+        </label>
+
+        <label class="field">Final Top-K Chunks
+          <input id="set-topk" type="number" min="1" max="20">
+        </label>
+        <label class="field">Candidate Pool Size (per retriever)
+          <input id="set-candk" type="number" min="3" max="50">
+        </label>
+        <label class="field">Dense Vector Weight
+          <input id="set-dense-w" type="number" step="0.1" min="0" max="5">
+        </label>
+        <label class="field">BM25 Keyword Weight
+          <input id="set-bm25-w" type="number" step="0.1" min="0" max="5">
+        </label>
+        <label class="field">RRF Constant (k)
+          <input id="set-rrf-k" type="number" min="1" max="200">
+        </label>
+        <label class="field">Min Rerank Threshold (0–1)
+          <input id="set-min-rerank" type="number" step="0.05" min="0" max="1">
+        </label>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <button id="reindex-btn" class="secondary">Re-index All Docs with Active Embedder</button>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="settings-msg" class="muted small"></span>
+          <button id="save-settings">Save Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+# Optional heavy Cross-Encoder model support (install if you want local neural cross-encoder reranking)
+sentence-transformers>=3.0.0
